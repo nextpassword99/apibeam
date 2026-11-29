@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useMessageHandler } from '../../shared/useMessageHandler';
 import { extractImageAttachments, sanitizeImagePayload } from './imagePayload';
+import { clickGoogleSendButton } from './send';
 
 type AskQuestion = { route: string; body: object };
 
@@ -75,12 +76,6 @@ const attachImages = async (images: ReturnType<typeof extractImageAttachments>):
   input.dispatchEvent(new Event('change', { bubbles: true }));
 
   await new Promise((resolve) => window.setTimeout(resolve, 800));
-};
-
-const getSendButton = (composer: HTMLTextAreaElement): HTMLElement | null => {
-  const container = composer.closest('form') ?? composer.closest('.Txyg0d')?.parentElement;
-  const selector = 'button[aria-label*="Enviar" i], button[aria-label*="Send" i], button[type="submit"], [role="button"][aria-label*="Enviar" i], [role="button"][aria-label*="Send" i]';
-  return (container?.querySelector(selector) ?? document.querySelector(selector)) as HTMLElement | null;
 };
 
 const readAnswerText = (turn: Element): string => {
@@ -164,13 +159,14 @@ export const Google = () => {
       const payload = JSON.stringify(sanitizeImagePayload(content.body));
       const text = `${prompt ? `${prompt}\n` : ''}Route: ${content.route}\nPayload: ${payload}`;
       const existingTurns = new Set(document.querySelectorAll('[data-scope-id="turn"]'));
-      const answer = waitForAnswer(existingTurns);
       setComposerValue(composer, text);
 
-      const sendButton = getSendButton(composer);
-      if (sendButton) sendButton.click();
-      else composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      const clicked = await clickGoogleSendButton(composer);
+      if (!clicked) {
+        throw new Error('Google AI Mode send button did not become enabled within 30 seconds.');
+      }
 
+      const answer = waitForAnswer(existingTurns);
       chrome.runtime.sendMessage({ type: 'question_answer', content: parseAnswer(await answer) });
     } catch (error) {
       console.error('[ApiBeam Google AI Mode] Request failed:', error);
