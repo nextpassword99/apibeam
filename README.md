@@ -207,6 +207,20 @@ const response = await client.chat.completions.create({
 
 Remote image URLs are not fetched by the extension; provide a `data:` URL (or a raw base64 image value) instead.
 
+### Run a local provider integration test
+
+The integration runner sends a real prompt through the ApiBeam backend and prints the assistant response, elapsed time, HTTP status, and a unique marker check. It requires the extension to be running, connected to the same backend, signed in to the chosen provider, and configured with that provider before each run.
+
+Copy `.env.example` to `.env` and set `APIBEAM_TEST_BASE_URL` to the room API URL copied from the extension settings. The other `APIBEAM_TEST_*` values are optional defaults for the provider label, prompt, image path, model, and timeout; command-line options override them. `.env` is ignored by Git. No provider API key is required because requests use the selected provider's browser session.
+
+```bash
+npm run test:integration -- --provider google --image ".\path\to\sample.png"
+```
+
+To test another provider, select it in the extension and run the command again with `--provider chatgpt`, `claude`, `zai`, or `deepseek`; omit `--image` for those providers. Image attachment is currently supported only for Google AI Mode. The `--provider` value is a reporting label and does not change the provider selected in the extension. The `model` field is sent in the OpenAI-compatible request but does not choose a browser provider model. If you prefer not to use `.env`, pass `--base-url` directly as before.
+
+For a text-only test, omit `--image`. Use `--prompt "your test prompt"` to try a specific request, `--timeout 240` to increase the timeout, or `--help` to see all options. Each run sends an actual prompt to the selected AI account; review the printed response, and for image tests confirm it describes the image you supplied.
+
 #### JavaScript with OpenAI SDK
 
 ```javascript
