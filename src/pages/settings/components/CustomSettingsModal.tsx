@@ -69,6 +69,7 @@ export const CustomSettingsModal = ({ apiBaseUrl, onSave, onReset, onClose }: Pr
                 { id: "claude", label: "Claude", icon: "🟣", sublabel: "claude.ai" },
                 { id: "zai", label: "z.ai", icon: "🔵", sublabel: "chat.z.ai" },
                 { id: "deepseek", label: "DeepSeek", icon: "🧠", sublabel: "chat.deepseek.com" },
+                { id: "google", label: "Google AI Mode", icon: "🔍", sublabel: "google.com/ai" },
               ] as { id: Provider; label: string; icon: string; sublabel: string }[]
             ).map(({ id, label, icon, sublabel }) => (
               <button

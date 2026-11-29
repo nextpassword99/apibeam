@@ -1,8 +1,8 @@
 <div align="center">
   <img src="public/icon-128.png" alt="ApiBeam Logo" width="128" height="128" />
   <h1>ApiBeam</h1>
-  <p><strong>Convert your ChatGPT, Claude, or z.ai account into an API</strong></p>
-  <p>A Chrome/Firefox extension that bridges your ChatGPT, Claude, or z.ai account to your applications through a simple REST API</p>
+  <p><strong>Convert your ChatGPT, Claude, z.ai, DeepSeek, or Google AI Mode account into an API</strong></p>
+  <p>A Chrome/Firefox extension that bridges supported AI provider accounts to your applications through a simple REST API</p>
 </div>
 
 ---
@@ -12,21 +12,22 @@ https://github.com/user-attachments/assets/6543dbb2-d9ef-4d06-84cf-578e2283d074
 
 ## 🚀 Overview
 
-ApiBeam is a powerful browser extension that transforms your ChatGPT, Claude, or z.ai account into a programmatic API. Instead of manually interacting with these web interfaces, ApiBeam allows you to:
+ApiBeam is a browser extension that transforms your ChatGPT, Claude, z.ai, DeepSeek, or Google AI Mode account into a programmatic API. Instead of manually interacting with these web interfaces, ApiBeam allows you to:
 
-- Send API requests from your applications to your ChatGPT, Claude, or z.ai account
+- Send API requests from your applications to a supported AI provider account
 - Receive structured responses in JSON format
 - Configure language-specific prompts for consistent API-like responses
-- Switch between ChatGPT, Claude, and z.ai providers with a single click
+- Switch between providers with a single click
+- Send embedded image inputs to Google AI Mode
 - Maintain full control of your data (everything runs locally on your machine)
 
-**Perfect for**: Developers who want to use ChatGPT, Claude, or z.ai as a backend service without API costs or API keys.
+**Perfect for**: Developers who want to use a signed-in AI provider as a backend service without API keys.
 
 ---
 
 ## ✨ Features
 
-- 🔌 **Simple REST API** - Access ChatGPT, Claude, or z.ai via HTTP requests
+- 🔌 **Simple REST API** - Access supported AI providers via HTTP requests
 - 🌍 **Cross-Browser Support** - Works on Chrome and Firefox (Manifest V3)
 - ⚡ **Real-time WebSocket Connection** - Low-latency server-to-extension communication
 - 🔒 **Local & Private** - All data stays on your machine, no third-party servers
@@ -34,6 +35,7 @@ ApiBeam is a powerful browser extension that transforms your ChatGPT, Claude, or
 - 💾 **Persistent Configuration** - Save your settings locally
 - 📊 **Network Monitoring** - Check connection speed and status in real-time
 - 🔄 **Auto-Reconnect** - Automatic WebSocket reconnection with exponential backoff
+- 🖼️ **Google AI Mode images** - Attach embedded JPEG, PNG, WebP, or GIF inputs
 
 ---
 
@@ -42,7 +44,7 @@ ApiBeam is a powerful browser extension that transforms your ChatGPT, Claude, or
 - Node.js >= 18.17.1
 - npm or yarn
 - Chrome or Firefox browser
-- Active ChatGPT, Claude, and/or z.ai account
+- An active account for the provider you select
 
 ---
 
@@ -125,16 +127,16 @@ ApiBeam Server (Middleware)
     ↓
 Chrome Extension (Running on Your Computer)
     ↓
-ChatGPT / Claude / z.ai Web Interface
+ChatGPT / Claude / z.ai / DeepSeek / Google AI Mode Web Interface
     ↓
 Response travels back through the same chain
 ```
 
 ### Step-by-Step Process
 
-1. **Your Application** sends an HTTP request to the ApiBeam server with a prompt
+1. **Your Application** sends an HTTP request to the ApiBeam server with a prompt and optional supported image content
 2. **ApiBeam Server** receives the request and broadcasts it via WebSocket
-3. **Chrome Extension** receives the message and injects it into your AI provider (ChatGPT, Claude, or z.ai)
+3. **Chrome Extension** receives the message and injects it into your selected AI provider, including Google AI Mode
 4. **The provider** processes the request and returns a response
 5. **Extension** captures the response stream and sends it back through WebSocket
 6. **Server** returns the structured response to your application
@@ -178,6 +180,32 @@ response = client.chat.completions.create(
 
 print(response.choices[0].message.content)
 ```
+
+#### Google AI Mode with an image
+
+When using the Google AI Mode provider, OpenAI-style `image_url` content is supported when the image is embedded as a base64 data URL. JPEG, PNG, WebP, and GIF files are accepted (up to 10 images per request).
+
+```javascript
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "https://apibeam.bitsmall.in/app/YOUR_ROOM_ID",
+  apiKey: "not-needed"
+});
+
+const response = await client.chat.completions.create({
+  model: "gpt-4o",
+  messages: [{
+    role: "user",
+    content: [
+      { type: "text", text: "Describe this image." },
+      { type: "image_url", image_url: { url: "data:image/png;base64,<BASE64_IMAGE_DATA>" } }
+    ]
+  }]
+});
+```
+
+Remote image URLs are not fetched by the extension; provide a `data:` URL (or a raw base64 image value) instead.
 
 #### JavaScript with OpenAI SDK
 

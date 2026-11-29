@@ -57,8 +57,8 @@ export const SettingPage = () => {
   const selectedLang = languages.find((lang) => lang.id === selectedLanguage);
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-4xl mx-auto">
+    <div className="bg-gray-50 p-6 min-h-screen">
+      <div className="mx-auto max-w-4xl">
         {/* Header */}
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
@@ -67,18 +67,18 @@ export const SettingPage = () => {
               alt="ApiBeam Logo"
               className="w-16 h-16"
             />
-            <h1 className="text-4xl font-bold text-gray-900">ApiBeam</h1>
+            <h1 className="font-bold text-gray-900 text-4xl">ApiBeam</h1>
           </div>
           <div className="flex justify-between items-center">
             <p className="text-gray-600">
-              Bridge Your ChatGPT Account to Your Apps
+              Bridge Your AI Provider Account to Your Apps
             </p>
             <div className="flex items-center gap-3">
               {/* Settings / Custom API URL modal trigger */}
               <button
                 onClick={() => setShowSettingsModal(true)}
                 title="Custom API Settings"
-                className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors text-gray-600 hover:text-gray-900"
+                className="hover:bg-gray-100 p-1.5 rounded-lg text-gray-600 hover:text-gray-900 transition-colors"
               >
                 <Settings size={22} />
               </button>
@@ -128,11 +128,11 @@ export const SettingPage = () => {
           <ConnectButton />
         </div>
         {/* How It Works Section */}
-        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 shadow-sm">
+        <div className="bg-white shadow-sm mb-6 p-6 border border-gray-200 rounded-lg">
           <div className="flex items-start gap-3 mb-4">
-            <Info className="text-blue-600 flex-shrink-0 mt-1" size={24} />
+            <Info className="flex-shrink-0 mt-1 text-blue-600" size={24} />
             <div className="flex-1">
-              <h2 className="text-xl font-semibold text-gray-900 mb-2">
+              <h2 className="mb-2 font-semibold text-gray-900 text-xl">
                 How ApiBeam Works
               </h2>
               <p className="text-gray-600 leading-relaxed">
@@ -142,58 +142,58 @@ export const SettingPage = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mt-6">
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
-              <Code className="text-gray-700 mx-auto mb-2" size={28} />
-              <p className="text-sm font-medium text-gray-900">
+          <div className="gap-4 grid grid-cols-1 md:grid-cols-5 mt-6">
+            <div className="bg-gray-50 p-4 border border-gray-200 rounded-lg text-center">
+              <Code className="mx-auto mb-2 text-gray-700" size={28} />
+              <p className="font-medium text-gray-900 text-sm">
                 Your Client App
               </p>
-              <p className="text-xs text-gray-500 mt-1">Using library</p>
+              <p className="mt-1 text-gray-500 text-xs">Using library</p>
             </div>
-            <div className="flex items-center justify-center">
+            <div className="flex justify-center items-center">
               <ArrowRightLeft className="text-gray-400" size={20} />
             </div>
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
-              <Server className="text-gray-700 mx-auto mb-2" size={28} />
-              <p className="text-sm font-medium text-gray-900">
+            <div className="bg-gray-50 p-4 border border-gray-200 rounded-lg text-center">
+              <Server className="mx-auto mb-2 text-gray-700" size={28} />
+              <p className="font-medium text-gray-900 text-sm">
                 ApiBeam Server
               </p>
-              <p className="text-xs text-gray-500 mt-1">Middleware</p>
+              <p className="mt-1 text-gray-500 text-xs">Middleware</p>
             </div>
-            <div className="flex items-center justify-center">
+            <div className="flex justify-center items-center">
               <ArrowRightLeft className="text-gray-400" size={20} />
             </div>
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
-              <Chrome className="text-green-600 mx-auto mb-2" size={28} />
-              <p className="text-sm font-medium text-gray-900">
+            <div className="bg-gray-50 p-4 border border-gray-200 rounded-lg text-center">
+              <Chrome className="mx-auto mb-2 text-green-600" size={28} />
+              <p className="font-medium text-gray-900 text-sm">
                 Chrome Extension
               </p>
-              <p className="text-xs text-gray-500 mt-1">On your computer</p>
+              <p className="mt-1 text-gray-500 text-xs">On your computer</p>
             </div>
           </div>
 
-          <div className="mt-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
-            <p className="text-sm text-gray-600 leading-relaxed">
+          <div className="bg-gray-50 mt-4 p-4 border border-gray-200 rounded-lg">
+            <p className="text-gray-600 text-sm leading-relaxed">
               <span className="font-semibold text-gray-900">Step 1:</span> Pass
               ApiBeam's base URL to your library →
-              <span className="font-semibold text-gray-900 ml-2">Step 2:</span>{" "}
+              <span className="ml-2 font-semibold text-gray-900">Step 2:</span>{" "}
               Request reaches our server →
-              <span className="font-semibold text-gray-900 ml-2">Step 3:</span>{" "}
+              <span className="ml-2 font-semibold text-gray-900">Step 3:</span>{" "}
               Server sends command to Chrome extension →
-              <span className="font-semibold text-gray-900 ml-2">Step 4:</span>{" "}
+              <span className="ml-2 font-semibold text-gray-900">Step 4:</span>{" "}
               Extension forwards to your ChatGPT account →
-              <span className="font-semibold text-gray-900 ml-2">Step 5:</span>{" "}
+              <span className="ml-2 font-semibold text-gray-900">Step 5:</span>{" "}
               Response travels back through the same chain
             </p>
           </div>
         </div>
         <ApiUrlSection />
         {/* Settings Panel */}
-        <div className="mt-6 bg-white border border-gray-200 rounded-lg p-6 shadow-sm">
+        <div className="bg-white shadow-sm mt-6 p-6 border border-gray-200 rounded-lg">
           <div className="mb-6">
             <div className="flex items-center gap-3">
               <Settings className="text-gray-700" size={24} />
-              <h2 className="text-2xl font-semibold text-gray-900">
+              <h2 className="font-semibold text-gray-900 text-2xl">
                 Configuration
               </h2>
             </div>
@@ -203,14 +203,14 @@ export const SettingPage = () => {
           </div>
           {/* Language Selection */}
           <div className="mb-6">
-            <label className="block text-gray-700 font-medium mb-2">
+            <label className="block mb-2 font-medium text-gray-700">
               Select Your Programming Language
             </label>
             <div className="relative">
               <select
                 value={selectedLanguage}
                 onChange={(e) => setSelectedLanguage(e.target.value)}
-                className="w-full bg-white border border-gray-300 rounded-lg px-4 py-3 text-gray-900 appearance-none cursor-pointer hover:border-gray-400 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="bg-white px-4 py-3 border border-gray-300 hover:border-gray-400 focus:border-transparent rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-full text-gray-900 transition-colors appearance-none cursor-pointer"
               >
                 <option value="">Select Language</option>
                 {languages.map((lang) => (
@@ -219,13 +219,13 @@ export const SettingPage = () => {
                   </option>
                 ))}
               </select>
-              <div className="absolute right-4 top-1/2 transform -translate-y-1/2 pointer-events-none">
+              <div className="top-1/2 right-4 absolute -translate-y-1/2 pointer-events-none transform">
                 <span className="text-2xl">{selectedLang?.emoji}</span>
               </div>
             </div>
 
             {/* Language Icons Grid */}
-            <div className="grid grid-cols-3 md:grid-cols-6 gap-3 mt-4">
+            <div className="gap-3 grid grid-cols-3 md:grid-cols-6 mt-4">
               {languages.map((lang) => {
                 return (
                   <button
@@ -237,8 +237,8 @@ export const SettingPage = () => {
                         : "border-gray-200 hover:border-gray-300"
                     }`}
                   >
-                    <span className="text-3xl block mx-auto">{lang.emoji}</span>
-                    <p className="text-xs text-gray-700 mt-2 text-center font-medium">
+                    <span className="block mx-auto text-3xl">{lang.emoji}</span>
+                    <p className="mt-2 font-medium text-gray-700 text-xs text-center">
                       {lang.name}
                     </p>
                   </button>
@@ -249,7 +249,7 @@ export const SettingPage = () => {
 
           {/* Method Input */}
           <div className="mb-6">
-            <label className="block text-gray-700 font-medium mb-2 flex items-center gap-2">
+            <label className="block flex items-center gap-2 mb-2 font-medium text-gray-700">
               <Code size={18} className="text-gray-600" />
               Library Method/Function Name
             </label>
@@ -258,21 +258,21 @@ export const SettingPage = () => {
               value={method}
               onChange={(e) => setMethod(e.target.value)}
               placeholder="e.g., client.responses.create"
-              className="w-full bg-white border border-gray-300 rounded-lg px-4 py-3 text-gray-900 placeholder-gray-400 hover:border-gray-400 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="bg-white px-4 py-3 border border-gray-300 hover:border-gray-400 focus:border-transparent rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-full text-gray-900 transition-colors placeholder-gray-400"
             />
           </div>
 
           {/* Action Button */}
           <button
             onClick={saveSettings}
-            className="w-full mt-6 bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-6 rounded-lg transition-colors"
+            className="bg-blue-600 hover:bg-blue-700 mt-6 px-6 py-3 rounded-lg w-full font-medium text-white transition-colors"
           >
             Save Configuration
           </button>
         </div>
 
         {/* Footer Info */}
-        <div className="text-center mt-6 text-gray-500 text-sm space-y-1">
+        <div className="space-y-1 mt-6 text-gray-500 text-sm text-center">
           <p>
             🔒 Your ChatGPT messages stay secure on your computer. No data is
             sent to any third-party.

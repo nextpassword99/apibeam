@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApiBeam",
-  "description": "Turn your ChatGPT or Claude web session into a private, local API for automation, integrations, and developer tooling for free.",
+  "description": "Turn your ChatGPT, Claude, z.ai, DeepSeek, or Google AI Mode session into a private, local API for automation and developer tools.",
   "action": {
     "default_popup": "src/pages/popup/index.html",
     "default_icon": {
@@ -31,6 +31,11 @@
     {
       "matches": ["https://chat.deepseek.com/*"],
       "js": ["src/pages/content/deepseek-index.tsx"],
+      "css": ["contentStyle.css"]
+    },
+    {
+      "matches": ["https://www.google.com/*"],
+      "js": ["src/pages/content/google-index.tsx"],
       "css": ["contentStyle.css"]
     },
     {

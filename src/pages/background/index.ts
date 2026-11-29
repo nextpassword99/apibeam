@@ -7,12 +7,15 @@ const chatgptBaseUrl = "https://chatgpt.com";
 const claudeBaseUrl = "https://claude.ai/new";
 const zaiBaseUrl = "https://chat.z.ai";
 const deepseekBaseUrl = "https://chat.deepseek.com";
+const googleBaseUrl = "https://www.google.com/ai";
 
 // Helper function to build provider URL with query params for temporary chat
 const buildProviderUrl = (provider: Provider, useTemporaryChat: boolean): string => {
   if (provider === 'claude') {
     const url = claudeBaseUrl;
     return useTemporaryChat ? `${url}?incognito=` : url;
+  } else if (provider === 'google') {
+    return googleBaseUrl;
   } else if (provider === 'deepseek') {
     return deepseekBaseUrl;
   } else {
@@ -21,7 +24,7 @@ const buildProviderUrl = (provider: Provider, useTemporaryChat: boolean): string
   }
 };
 
-export type Provider = 'chatgpt' | 'claude' | 'zai' | 'deepseek';
+export type Provider = 'chatgpt' | 'claude' | 'zai' | 'deepseek' | 'google';
 
 export type SettingsSchema = {
   language: string;
@@ -170,6 +173,9 @@ async function connectWS() {
           const tab = await chrome.tabs.get(id);
           console.log("[BG] Tab found:", tab.url);
           if (tab) {
+            if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
+              throw new Error("The active tab belongs to a different AI provider");
+            }
             console.log("[BG] Sending ask_question message to tab", id, "with content:", msg);
             chrome.tabs.sendMessage(id, {
               type: "ask_question",
