@@ -174,7 +174,7 @@ client = OpenAI(
 )
 
 response = client.chat.completions.create(
-    model="gpt-4",
+    model="gpt-4o",
     messages=[
         {"role": "user", "content": "What is Python?"}
     ]
@@ -196,7 +196,7 @@ const client = new OpenAI({
 });
 
 const response = await client.chat.completions.create({
-  model: "gpt-4o",
+  model: "google-ai-mode",
   messages: [{
     role: "user",
     content: [
@@ -211,7 +211,7 @@ Remote image URLs are not fetched by the extension; provide a `data:` URL (or a 
 
 ### Test a provider integration
 
-`npm run test:integration` sends a real request through the backend and reports the response, elapsed time, HTTP status, and a unique marker check. This is an end-to-end test: keep the backend running, connect the extension to it, and select and sign in to the provider you want to test. No provider API key is needed.
+`npm run test:integration` sends a real request through the backend and reports the response, elapsed time, HTTP status, and a unique marker check. This is an end-to-end test: keep the backend running, connect the extension to it, and sign in to the account for the provider route you want to test. No provider API key is needed.
 
 Copy `.env.example` to `.env` and set `APIBEAM_TEST_BASE_URL` to the room API URL from the extension settings. Other `APIBEAM_TEST_*` values are optional defaults; command-line options override them. Keep `.env` private (it is ignored by Git).
 
@@ -219,7 +219,7 @@ Copy `.env.example` to `.env` and set `APIBEAM_TEST_BASE_URL` to the room API UR
 npm run test:integration -- --provider google --image ".\path\to\sample.png"
 ```
 
-To test another provider, select it in the extension and use `--provider chatgpt`, `claude`, `zai`, or `deepseek`; this value is only a reporting label. Omit `--image` for text-only tests or non-Google providers. The runner accepts one local JPEG, PNG, WebP, or GIF image for Google AI Mode. Use `--prompt` to set a prompt, `--timeout` to change the wait limit, or `--help` to see all options. The `--model` field does not select a browser model; review each real response to assess the result.
+Use `--provider chatgpt`, `claude`, `zai`, `deepseek`, or `google` to choose that provider's registered default model ID; `--model` can override it with any ID listed by `/v1/models`. Omit `--image` for text-only tests or non-Google providers. The runner accepts one local JPEG, PNG, WebP, or GIF image for Google AI Mode. Use `--prompt` to set a prompt, `--timeout` to change the wait limit, or `--help` to see all options. Model IDs route requests to a browser provider and do not select a specific model inside its website.
 
 #### JavaScript with OpenAI SDK
 
@@ -232,7 +232,7 @@ const client = new OpenAI({
 });
 
 const message = await client.chat.completions.create({
-  model: "gpt-4",
+  model: "gpt-4o",
   messages: [
     { role: "user", content: "What is JavaScript?" }
   ]
