@@ -151,7 +151,7 @@ Response travels back through the same chain
 2. Click **Settings**
 3. Your unique API URL will be displayed (e.g., `https://apibeam.bitsmall.in/app/abc123def456`)
 
-The extension registers its provider model IDs after joining the room. View them in Settings or request `GET /app/<roomId>/v1/models`; use a returned `id` unchanged as the `model` value. These IDs route requests to the matching browser provider and do not change the model selected inside that provider's website.
+The extension registers its provider model IDs after joining the room. View them in Settings or request `GET /app/<roomId>/v1/models`; use a returned `id` unchanged as the `model` value. Each request is routed by that ID and correlated by its `requestId`. Different providers can handle requests concurrently; requests to the same provider are serialized to avoid overwriting its browser composer. These IDs route requests to the matching browser provider and do not change the model selected inside that provider's website.
 
 ### Configuration
 
@@ -183,9 +183,9 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 
-#### Google AI Mode with an image
+#### Google AI Mode with images
 
-When using the Google AI Mode provider, OpenAI-style `image_url` content is supported when the image is embedded as a base64 data URL. JPEG, PNG, WebP, and GIF files are accepted (up to 10 images per request).
+When using the Google AI Mode provider, OpenAI-style `image_url` content is supported when images are embedded as base64 data URLs. JPEG, PNG, WebP, and GIF files are accepted (up to 10 images per request).
 
 ```javascript
 import OpenAI from "openai";
@@ -200,8 +200,9 @@ const response = await client.chat.completions.create({
   messages: [{
     role: "user",
     content: [
-      { type: "text", text: "Describe this image." },
-      { type: "image_url", image_url: { url: "data:image/png;base64,<BASE64_IMAGE_DATA>" } }
+      { type: "text", text: "Compare these images." },
+      { type: "image_url", image_url: { url: "data:image/png;base64,<IMAGE_1_BASE64>" } },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,<IMAGE_2_BASE64>" } }
     ]
   }]
 });
@@ -216,10 +217,10 @@ Remote image URLs are not fetched by the extension; provide a `data:` URL (or a 
 Copy `.env.example` to `.env` and set `APIBEAM_TEST_BASE_URL` to the room API URL from the extension settings. Other `APIBEAM_TEST_*` values are optional defaults; command-line options override them. Keep `.env` private (it is ignored by Git).
 
 ```bash
-npm run test:integration -- --provider google --image ".\path\to\sample.png"
+npm run test:integration -- --provider google --image ".\path\to\first.png" --image ".\path\to\second.jpg"
 ```
 
-Use `--provider chatgpt`, `claude`, `zai`, `deepseek`, or `google` to choose that provider's registered default model ID; `--model` can override it with any ID listed by `/v1/models`. Omit `--image` for text-only tests or non-Google providers. The runner accepts one local JPEG, PNG, WebP, or GIF image for Google AI Mode. Use `--prompt` to set a prompt, `--timeout` to change the wait limit, or `--help` to see all options. Model IDs route requests to a browser provider and do not select a specific model inside its website.
+Use `--provider chatgpt`, `claude`, `zai`, `deepseek`, or `google` to choose that provider's registered default model ID; `--model` can override it with any ID listed by `/v1/models`. Omit `--image` for text-only tests or non-Google providers. Repeat `--image` to attach up to 10 local JPEG, PNG, WebP, or GIF images to one Google AI Mode prompt. Use `--prompt` to set a prompt, `--timeout` to change the wait limit, or `--help` to see all options. Model IDs route requests to a browser provider and do not select a specific model inside its website.
 
 #### JavaScript with OpenAI SDK
 
