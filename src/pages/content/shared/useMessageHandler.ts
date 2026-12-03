@@ -6,7 +6,12 @@ import { createPrompt } from './createPrompt';
  * The prompt is sent on every message so the AI always knows the expected format.
  */
 export const useMessageHandler = (
-  onAskQuestion: (content: { route: string; body: object }, prompt: string, useTemporaryChat?: boolean) => void
+  onAskQuestion: (
+    content: { route: string; body: object },
+    prompt: string,
+    useTemporaryChat?: boolean,
+    requestId?: unknown
+  ) => void
 ) => {
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [method, setMethod] = useState('');
@@ -21,7 +26,7 @@ export const useMessageHandler = (
 
     const listener = (msg: any) => {
       if (msg.type === 'ask_question') {
-        onAskQuestion(msg.content, promptRef.current, msg.useTemporaryChat);
+        onAskQuestion(msg.content, promptRef.current, msg.useTemporaryChat, msg.requestId);
       } else if (msg.type === 'set_settings' && msg.content) {
         setSelectedLanguage(msg.content.language);
         setMethod(msg.content.method);
