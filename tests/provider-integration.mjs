@@ -2,6 +2,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const providers = new Set(['chatgpt', 'claude', 'zai', 'deepseek', 'google']);
+const defaultModels = {
+  chatgpt: 'gpt-4o',
+  claude: 'claude-3-5-sonnet-latest',
+  zai: 'glm-4.5',
+  deepseek: 'deepseek-chat',
+  google: 'google-ai-mode',
+};
 const imageMimeTypes = new Map([
   ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'],
@@ -17,15 +24,15 @@ Usage:
 
 Options:
   --base-url <url>    Room API URL copied from the extension settings
-  --provider <name>   Expected active provider: ${[...providers].join(', ')} (label only)
+  --provider <name>   Provider route/default model: ${[...providers].join(', ')}
   --prompt <text>     Prompt to send; a unique verification marker is appended
   --image <path>      Attach one JPEG, PNG, WebP, or GIF image (Google only)
-  --model <name>      OpenAI-compatible model field (default: gpt-4o)
+  --model <id>        Registered model ID (default: ID for --provider, or gpt-4o)
   --timeout <seconds> Response timeout (default: 180)
   --help              Show this help
 
-The provider must already be selected in the ApiBeam extension. This script
-cannot select a provider or browser model through the backend API.
+The model ID selects the provider route. The extension must be connected and
+signed in to the account for that provider; --provider only chooses a default ID.
 `;
 
 const parseArgs = (args) => {
@@ -122,7 +129,8 @@ const run = async () => {
     return;
   }
   if (!options['base-url']) throw new Error(`Missing required --base-url.\n\n${usage}`);
-  if (options.provider && !providers.has(options.provider.toLowerCase())) {
+  const provider = options.provider?.toLowerCase() ?? 'chatgpt';
+  if (options.provider && !providers.has(provider)) {
     throw new Error(`Unsupported --provider: ${options.provider}. Choose one of ${[...providers].join(', ')}.`);
   }
 
@@ -134,7 +142,7 @@ const run = async () => {
   const imagePath = options.image;
   let image;
   if (imagePath) {
-    if (options.provider?.toLowerCase() !== 'google') {
+    if (provider !== 'google') {
       throw new Error('ApiBeam currently supports image attachments only with --provider google.');
     }
     const mimeType = imageMimeTypes.get(path.extname(imagePath).toLowerCase());
@@ -161,14 +169,13 @@ const run = async () => {
       ]
     : text;
   const request = {
-    model: options.model ?? 'gpt-4o',
+    model: options.model ?? defaultModels[provider],
     messages: [{ role: 'user', content }],
     stream: false,
   };
 
-  const providerLabel = options.provider?.toLowerCase() ?? 'not specified';
   console.log(`Sending ApiBeam integration request to ${endpoint.origin}${endpoint.pathname}`);
-  console.log(`Provider label: ${providerLabel} (confirm this provider is selected in the extension)`);
+  console.log(`Provider route: ${provider} (model ID: ${request.model})`);
   console.log(`Image attachment: ${image ? `${path.basename(imagePath)} (${image.mimeType})` : 'none'}`);
   console.log(`Verification marker: ${marker}`);
 
