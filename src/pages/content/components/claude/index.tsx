@@ -19,7 +19,7 @@ const waitForElement = (selector: string, timeout = 10000): Promise<Element | nu
 
 export const Claude = () => {
   const sendToChat = useCallback(
-    async (content: { route: string; body: object }, prompt: string, useTemporaryChat?: boolean) => {
+    async (content: { route: string; body: object }, prompt: string, useTemporaryChat?: boolean, requestId?: unknown) => {
       console.log("Send to chatg", content, prompt);
       // Claude uses a ProseMirror contenteditable div
       const editor = await waitForElement('div[contenteditable="true"].ProseMirror') as HTMLElement
@@ -36,6 +36,7 @@ export const Claude = () => {
       // Set text in ProseMirror editor via execCommand (works in page world)
       editor.focus();
       editor.innerText = text;
+      window.postMessage({ __apibeam_request_start: requestId }, '*');
       // Small delay then click Send
       window.setTimeout(async () => {
         // Claude's send button aria-label
@@ -52,9 +53,9 @@ export const Claude = () => {
     []
   );
 
-  const runLastScript = (json: object) => {
-    if (json) {
-      chrome.runtime.sendMessage({ type: 'question_answer', content: json });
+  const runLastScript = (json: object, requestId?: unknown) => {
+    if (json && requestId !== undefined) {
+      chrome.runtime.sendMessage({ type: 'question_answer', content: json, requestId });
     }
   };
 
@@ -68,8 +69,8 @@ export const Claude = () => {
     newScript.onload = () => {
       window.addEventListener('message', (event) => {
         if (event.source !== window) return;
-        const { data } = event.data || {};
-        runLastScript(data);
+        const { data, requestId } = event.data || {};
+        runLastScript(data, requestId);
       });
     };
   }, []);

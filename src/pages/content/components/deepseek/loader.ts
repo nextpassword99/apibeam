@@ -14,6 +14,7 @@
   if (window.__apibeam_loader_installed) return;
   window.__apibeam_loader_installed = true;
   console.log('[ApiBeam DeepSeek] loader installed');
+  let activeRequestId: unknown;
 
   // ---- accumulator ----
 
@@ -72,7 +73,8 @@
       } else {
         console.log('[ApiBeam DeepSeek] Extracted JSON:', JSON.stringify(parsed).substring(0, 300));
       }
-      window.postMessage({ __apibeam_result: toSend, data: toSend }, '*');
+      window.postMessage({ __apibeam_result: toSend, data: toSend, requestId: activeRequestId }, '*');
+      activeRequestId = undefined;
     }
 
     function armQuietTimeout() {
@@ -198,6 +200,7 @@
     if (event.source !== window) return;
     if (event.data && event.data.__apibeam_start) {
       console.log('[ApiBeam DeepSeek] capture activated');
+      activeRequestId = event.data.requestId;
       window.__apibeam_capturing = true;
       window.__apibeam_capturing_timer = window.setTimeout(() => {
         window.__apibeam_capturing = false;

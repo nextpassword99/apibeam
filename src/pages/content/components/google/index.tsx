@@ -149,7 +149,7 @@ const setComposerValue = (composer: HTMLTextAreaElement, value: string): void =>
 };
 
 export const Google = () => {
-  const sendToChat = useCallback(async (content: AskQuestion, prompt: string) => {
+  const sendToChat = useCallback(async (content: AskQuestion, prompt: string, _useTemporaryChat?: boolean, requestId?: unknown) => {
     try {
       const images = extractImageAttachments(content.body);
       const composer = await waitForComposer();
@@ -167,7 +167,11 @@ export const Google = () => {
       }
 
       const answer = waitForAnswer(existingTurns);
-      chrome.runtime.sendMessage({ type: 'question_answer', content: parseAnswer(await answer) });
+      chrome.runtime.sendMessage({
+        type: 'question_answer',
+        content: parseAnswer(await answer),
+        requestId,
+      });
     } catch (error) {
       console.error('[ApiBeam Google AI Mode] Request failed:', error);
     }

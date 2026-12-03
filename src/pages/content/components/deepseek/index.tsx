@@ -18,7 +18,7 @@ const waitForElement = (selector: string, timeout = 10000): Promise<Element | nu
 
 export const DeepSeek = () => {
   const sendToChat = useCallback(
-    async (content: { route: string; body: object }, prompt: string) => {
+    async (content: { route: string; body: object }, prompt: string, _useTemporaryChat?: boolean, requestId?: unknown) => {
       let editor = (await waitForElement(
         'textarea[placeholder*="deepseek" i]'
       )) as HTMLTextAreaElement | null;
@@ -49,7 +49,7 @@ export const DeepSeek = () => {
       editor.dispatchEvent(new Event('input', { bubbles: true }));
 
       // Signal the loader to start capturing BEFORE clicking send
-      window.postMessage({ __apibeam_start: true }, '*');
+      window.postMessage({ __apibeam_start: true, requestId }, '*');
       console.log('[ApiBeam DeepSeek] Sent capture start signal');
 
       const clickSend = () => {
@@ -75,11 +75,11 @@ export const DeepSeek = () => {
     []
   );
 
-  const runLastScript = (json: any) => {
+  const runLastScript = (json: any, requestId?: unknown) => {
     if (json) {
       const preview = typeof json === 'string' ? json.substring(0, 300) : JSON.stringify(json)?.substring(0, 300);
       console.log('[ApiBeam DeepSeek] Forwarding response to background:', preview);
-      chrome.runtime.sendMessage({ type: 'question_answer', content: json });
+      chrome.runtime.sendMessage({ type: 'question_answer', content: json, requestId });
     } else {
       console.warn('[ApiBeam DeepSeek] Empty response data, not forwarding');
     }
@@ -95,7 +95,7 @@ export const DeepSeek = () => {
       if (typeof payload === 'undefined') return;
 
       console.log('[ApiBeam DeepSeek] Received captured response from loader');
-      runLastScript(payload);
+      runLastScript(payload, event.data.requestId);
 
       // Deactivate capture
       window.__apibeam_capturing = false;

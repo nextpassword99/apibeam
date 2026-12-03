@@ -4,6 +4,12 @@
 //   data: {"type":"chat:completion","data":{"delta_content":"...","phase":"answer"}}
 //   data: {"type":"chat:completion","data":{"phase":"done","done":true}}
 (function () {
+  let activeRequestId: unknown;
+  window.addEventListener('message', (event) => {
+    if (event.source === window && event.data?.__apibeam_request_start) {
+      activeRequestId = event.data.__apibeam_request_start;
+    }
+  });
   const originalFetch = window.fetch;
 
   window.fetch = async function (...args) {
@@ -80,9 +86,10 @@
 
       const parsed = extractAndParseJson(fullAssistantMessage);
       window.postMessage(
-        { data: parsed ?? fullAssistantMessage },
+        { data: parsed ?? fullAssistantMessage, requestId: activeRequestId },
         '*'
       );
+      activeRequestId = undefined;
     }
 
     readStream().catch((err) => console.error('[ApiBeam z.ai] SSE read error:', err));

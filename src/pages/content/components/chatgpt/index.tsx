@@ -3,7 +3,7 @@ import { useMessageHandler } from '../../shared/useMessageHandler';
 
 export const ChatGPT = () => {
   const sendToChat = useCallback(
-    (content: { route: string; body: object }, prompt: string, useTemporaryChat?: boolean) => {
+    (content: { route: string; body: object }, prompt: string, useTemporaryChat?: boolean, requestId?: unknown) => {
       const inputElement = document.querySelector(
         '[name="prompt-textarea"]'
       ) as HTMLInputElement;
@@ -15,6 +15,7 @@ export const ChatGPT = () => {
         const text = ` ${prompt ? prompt + '\n' : ''}Route: ${content.route}\nPayload: ${JSON.stringify(content.body)}`;
         contentArea.innerHTML = text;
         inputElement.value = text;
+        window.postMessage({ __apibeam_request_start: requestId }, '*');
         window.setTimeout(() => {
           const submitButton = document.querySelector(
             '#composer-submit-button'
@@ -26,9 +27,9 @@ export const ChatGPT = () => {
     []
   );
 
-  const runLastScript = (json: object) => {
-    if (json) {
-      chrome.runtime.sendMessage({ type: 'question_answer', content: json });
+  const runLastScript = (json: object, requestId?: unknown) => {
+    if (json && requestId !== undefined) {
+      chrome.runtime.sendMessage({ type: 'question_answer', content: json, requestId });
     }
   };
 
@@ -41,8 +42,8 @@ export const ChatGPT = () => {
     newScript.onload = () => {
       window.addEventListener('message', (event) => {
         if (event.source !== window) return;
-        const { data } = event.data || {};
-        runLastScript(data);
+        const { data, requestId } = event.data || {};
+        runLastScript(data, requestId);
       });
     };
   }, []);

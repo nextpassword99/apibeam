@@ -18,7 +18,7 @@ const waitForElement = (selector: string, timeout = 10000): Promise<Element | nu
 
 export const Zai = () => {
   const sendToChat = useCallback(
-    async (content: { route: string; body: object }, prompt: string) => {
+    async (content: { route: string; body: object }, prompt: string, _useTemporaryChat?: boolean, requestId?: unknown) => {
       const editor = await waitForElement('#chat-input') as HTMLTextAreaElement;
 
       if (!editor) {
@@ -41,6 +41,7 @@ export const Zai = () => {
         editor.value = text;
       }
       editor.dispatchEvent(new Event('input', { bubbles: true }));
+      window.postMessage({ __apibeam_request_start: requestId }, '*');
 
       window.setTimeout(async () => {
         const sendBtn =
@@ -56,9 +57,9 @@ export const Zai = () => {
     []
   );
 
-  const runLastScript = (json: object) => {
-    if (json) {
-      chrome.runtime.sendMessage({ type: 'question_answer', content: json });
+  const runLastScript = (json: object, requestId?: unknown) => {
+    if (json && requestId !== undefined) {
+      chrome.runtime.sendMessage({ type: 'question_answer', content: json, requestId });
     }
   };
 
@@ -71,8 +72,8 @@ export const Zai = () => {
     newScript.onload = () => {
       window.addEventListener('message', (event) => {
         if (event.source !== window) return;
-        const { data } = event.data || {};
-        runLastScript(data);
+        const { data, requestId } = event.data || {};
+        runLastScript(data, requestId);
       });
     };
   }, []);

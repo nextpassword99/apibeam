@@ -1,5 +1,14 @@
 import { io } from "socket.io-client";
 import type { Socket } from "socket.io-client";
+import {
+  buildClientResponsePayload,
+  buildRegisterModelsPayload,
+  getProviderForRequest,
+  normalizeModelsResponse,
+  providerModels,
+} from "./modelRegistry";
+import type { ApiModel, Provider } from "./modelRegistry";
+export type { Provider } from "./modelRegistry";
 
 // Default API base URL; can be overridden via chrome.storage "apiBaseUrl"
 export const DEFAULT_API_BASE_URL = "https://apibeam.bitsmall.in/";
@@ -23,8 +32,6 @@ const buildProviderUrl = (provider: Provider, useTemporaryChat: boolean): string
     return useTemporaryChat ? `${url}?temporary-chat=true` : url;
   }
 };
-
-export type Provider = 'chatgpt' | 'claude' | 'zai' | 'deepseek' | 'google';
 
 export type SettingsSchema = {
   language: string;
@@ -59,8 +66,8 @@ const createNewRoom = () => {
   return roomId;
 };
 
-const getRoomId = () => {
-  return new Promise((res) => {
+const getRoomId = (): Promise<string> => {
+  return new Promise<string>((res) => {
     chrome.storage.local.get("roomId", function (settings) {
       let roomId;
       if (settings?.roomId) {
@@ -108,13 +115,46 @@ const getUseTemporaryChat = async (): Promise<boolean> => {
 const getConnectUrl = async () => {
   const roomId = await getRoomId();
   const base = await getApiBaseUrl();
-  return `${base}app/${roomId}`;
+  return `${base.replace(/\/+$/, "")}/app/${roomId}`;
 };
 
 getRoomId();
 
-let tabId: undefined | number;
+const providerTabIds: Partial<Record<Provider, number>> = {};
 let socket: Socket | undefined;
+
+const fetchRoomModels = async (): Promise<ApiModel[]> => {
+  const [base, roomId] = await Promise.all([getApiBaseUrl(), getRoomId()]);
+  const response = await fetch(`${base.replace(/\/+$/, "")}/app/${roomId}/v1/models`);
+  if (!response.ok) throw new Error(`Could not load models (HTTP ${response.status}).`);
+  return normalizeModelsResponse(await response.json());
+};
+
+const broadcastModels = (models: ApiModel[]) => {
+  chrome.tabs.query({}, (tabs) => {
+    tabs.forEach((tab) => {
+      if (tab.id) {
+        chrome.tabs.sendMessage(
+          tab.id,
+          { type: "set_models", content: models },
+          () => chrome.runtime.lastError
+        );
+      }
+    });
+  });
+};
+
+const emitClientResponse = async (requestId: unknown, message: unknown) => {
+  const roomId = await getRoomId();
+  const payload = buildClientResponsePayload(roomId, requestId, message);
+  socket?.emit("clientResponse", payload);
+};
+
+const registerAvailableModels = (activeSocket: Socket, roomId: string) => {
+  for (const provider of Object.keys(providerModels) as Provider[]) {
+    activeSocket.emit("registerModels", buildRegisterModelsPayload(roomId, provider));
+  }
+};
 
 const broadcastConnectionStatus = () => {
   chrome.tabs.query({}, (tabs) => {
@@ -145,12 +185,34 @@ async function connectWS() {
     });
 
     socket.on("connect", async () => {
+      const activeSocket = socket;
+      if (!activeSocket) return;
+      try {
+        const roomId = await getRoomId();
+        const base = await getApiBaseUrl();
+        const response = await fetch(
+          `${base.replace(/\/+$/, "")}/connect/${roomId}?socketId=${activeSocket.id}`
+        );
+        if (!response.ok) throw new Error(`Could not join ApiBeam room (HTTP ${response.status}).`);
+        if (activeSocket !== socket) return;
+
+        socketConnectionStatus.status = "connected";
+        socketConnectionStatus.errorMessage = "";
+        broadcastConnectionStatus();
+        registerAvailableModels(activeSocket, roomId);
+      } catch (error) {
+        handleErrorOnConnect(error);
+      }
+    });
+
+    socket.on("modelsRegistered", async (registration) => {
       const roomId = await getRoomId();
-      socketConnectionStatus.status = "connected";
-      socketConnectionStatus.errorMessage = "";
-      broadcastConnectionStatus();
-      const base = await getApiBaseUrl();
-      await fetch(`${base}connect/${roomId}?socketId=${socket?.id}`);
+      if (registration?.roomId && registration.roomId !== roomId) return;
+      try {
+        broadcastModels(await fetchRoomModels());
+      } catch (error) {
+        console.warn("[BG] Could not refresh registered models:", error);
+      }
     });
 
     socket.on("disconnect", () => {
@@ -161,81 +223,69 @@ async function connectWS() {
     socket.on("connect_error", (err) => handleErrorOnConnect(err));
     socket.on("connect_failed", (err) => handleErrorOnConnect(err));
 
-    socket.on("serverMessage", async (msg) => {
-      console.log("serverMessage", msg);
-      const provider = await getProvider();
-      const useTemporaryChat = await getUseTemporaryChat();
-      const providerUrl = buildProviderUrl(provider, useTemporaryChat);
-      var tabCreated = false;
-      // Helper to send message with retry logic
-      const sendMessageToTabWithRetry = async (id: number, retries = 3, delay = 2000) => {
-        try {
-          const tab = await chrome.tabs.get(id);
-          console.log("[BG] Tab found:", tab.url);
-          if (tab) {
-            if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
-              throw new Error("The active tab belongs to a different AI provider");
+    socket.on("serverMessage", async (message) => {
+      const request = message && typeof message === "object" ? message : {};
+      const requestId = request.requestId;
+      const sendErrorResponse = (errorMessage: string) =>
+        emitClientResponse(requestId, { error: { message: errorMessage } });
+
+      try {
+        const provider = getProviderForRequest(request, await getProvider());
+        const useTemporaryChat = await getUseTemporaryChat();
+        const providerUrl = buildProviderUrl(provider, useTemporaryChat);
+
+        const openProviderTab = () => {
+          chrome.tabs.create({ url: providerUrl, active: true }, (newTab) => {
+            if (!newTab.id) {
+              void sendErrorResponse(`Could not open the ${provider} provider tab.`);
+              return;
             }
-            console.log("[BG] Sending ask_question message to tab", id, "with content:", msg);
+            providerTabIds[provider] = newTab.id;
+            setTimeout(() => sendMessageToTabWithRetry(newTab.id!, 3), 5000);
+          });
+        };
+
+        const sendMessageToTabWithRetry = async (id: number, retries = 3, delay = 2000) => {
+          try {
+            const tab = await chrome.tabs.get(id);
+            if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
+              providerTabIds[provider] = undefined;
+              openProviderTab();
+              return;
+            }
+
             chrome.tabs.sendMessage(id, {
               type: "ask_question",
-              content: msg,
-              useTemporaryChat: useTemporaryChat,
-            }, (response) => {
-              if (chrome.runtime.lastError) {
-                if(tabCreated) return;
-                console.log("[BG] Error sending message:", chrome.runtime.lastError);
-                // Retry if content script not ready
-                if (retries > 0 && chrome.runtime.lastError.message?.includes('Receiving end does not exist')) {
-                  console.log(`[BG] Retrying in ${delay}ms... (${retries} retries left)`);
-                  setTimeout(() => {
-                    sendMessageToTabWithRetry(id, retries - 1, delay);
-                  }, delay);
-                }
+              content: request,
+              provider,
+              requestId,
+              useTemporaryChat,
+            }, () => {
+              const errorMessage = chrome.runtime.lastError?.message;
+              if (!errorMessage) return;
+              if (retries > 0 && errorMessage.includes("Receiving end does not exist")) {
+                setTimeout(() => {
+                  void sendMessageToTabWithRetry(id, retries - 1, delay);
+                }, delay);
               } else {
-                console.log("[BG] Message sent successfully");
+                void sendErrorResponse(errorMessage);
               }
             });
+          } catch {
+            providerTabIds[provider] = undefined;
+            openProviderTab();
           }
-        } catch (err) {
-          if(tabCreated) return;
-          console.log("[BG] Tab not found, creating new one. Error:", err);
-          chrome.tabs.create(
-            { url: providerUrl, active: true },
-            (newTab) => {
-              if (newTab.id) {
-                tabId = newTab.id;
-                console.log("[BG] New tab created with id:", newTab.id, "URL:", providerUrl);
-                  if(newTab.id)
-                  sendMessageToTabWithRetry(newTab.id, 3, 2000);
-              }
-            }
-          );
-        }
-      };
+        };
 
-      // Try to send to existing tab
-      if (tabId) {
-        sendMessageToTabWithRetry(tabId);
-      } else {
-        console.log("in start else")
-        tabCreated = true;
-        // No tab exists, create one
-        console.log("[BG] Creating new tab with URL:", providerUrl);
-        chrome.tabs.create(
-          { url: providerUrl, active: true },
-          (tab) => {
-            if (tab.id) {
-              tabId = tab.id;
-              console.log("[BG] New tab created with id:", tab.id, "URL:", providerUrl);
-              // Wait longer for new tab content script to load
-              setTimeout(() => {
-                if(tab.id)
-                sendMessageToTabWithRetry(tab.id, 3, 2000);
-              }, 5000);
-            }
-          }
-        );
+        const existingTabId = providerTabIds[provider];
+        if (existingTabId) {
+          await sendMessageToTabWithRetry(existingTabId);
+        } else {
+          openProviderTab();
+        }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        void sendErrorResponse(errorMessage);
       }
     });
   } catch (e: any) {
@@ -261,8 +311,9 @@ const handleErrorOnConnect = (err: any) => {
 };
 
 type AgentMessage = {
-  type: "question_answer" | "set_settings" | "get_settings" | "get_connect_url";
-  content: string | SettingsSchema;
+  type: string;
+  content?: any;
+  requestId?: unknown;
 };
 
 chrome.runtime.onMessage.addListener(
@@ -278,10 +329,11 @@ chrome.runtime.onMessage.addListener(
         "content:",
         JSON.stringify(msg.content)?.substring(0, 300)
       );
-      socket?.emit("clientResponse", { roomId, message: msg.content });
+      const payload = buildClientResponsePayload(roomId, msg.requestId, msg.content);
+      socket?.emit("clientResponse", payload);
       console.log(
         "[BG] clientResponse emitted:",
-        JSON.stringify({ roomId, message: msg.content })?.substring(0, 300)
+        JSON.stringify(payload)?.substring(0, 300)
       );
     } else if (msg.type === "set_settings") {
       chrome.storage.local.set({ settings: msg.content }, function () {});
@@ -347,6 +399,14 @@ chrome.runtime.onMessage.addListener(
         type: "get_connection_status",
         content: socketConnectionStatus,
       });
+    } else if (msg.type === "get_models") {
+      try {
+        const models = await fetchRoomModels();
+        sendResponse({ type: "set_models", content: models });
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        sendResponse({ type: "set_models", content: [], error: errorMessage });
+      }
     }
     return true; // Keep async messaging alive
   }
