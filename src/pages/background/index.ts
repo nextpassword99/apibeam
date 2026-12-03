@@ -9,6 +9,7 @@ import {
 } from "./modelRegistry";
 import type { ApiModel, Provider } from "./modelRegistry";
 import { KeyedRequestQueue } from "./providerRequestQueue";
+import { ProviderRequestTracker } from "./providerRequestTracker";
 export type { Provider } from "./modelRegistry";
 
 // Default API base URL; can be overridden via chrome.storage "apiBaseUrl"
@@ -124,7 +125,7 @@ getRoomId();
 const providerTabIds = new Map<string, number>();
 const providerRequestQueues = new KeyedRequestQueue<string>();
 const pendingProviderResponses = new Map<unknown, () => void>();
-const activeProviderRequestIds = new Set<unknown>();
+const providerRequestTracker = new ProviderRequestTracker<unknown, unknown>();
 const providerResponseTimeout = 300000;
 let socket: Socket | undefined;
 
@@ -159,15 +160,19 @@ const emitClientResponse = async (requestId: unknown, message: unknown) => {
   socket?.emit("clientResponse", payload);
 };
 
+const settleProviderResponse = async (requestId: unknown, message: unknown): Promise<boolean> => {
+  if (!providerRequestTracker.complete(requestId, message)) return false;
+  pendingProviderResponses.get(requestId)?.();
+  await emitClientResponse(requestId, message);
+  return true;
+};
+
 const waitForProviderResponse = (requestId: unknown): Promise<void> =>
   new Promise((resolve) => {
     const timeout = setTimeout(() => {
-      pendingProviderResponses.delete(requestId);
-      activeProviderRequestIds.delete(requestId);
-      void emitClientResponse(requestId, {
+      void settleProviderResponse(requestId, {
         error: { message: "Timed out waiting for the provider response." },
       });
-      resolve();
     }, providerResponseTimeout);
 
     pendingProviderResponses.set(requestId, () => {
@@ -176,11 +181,6 @@ const waitForProviderResponse = (requestId: unknown): Promise<void> =>
       resolve();
     });
   });
-
-const completeProviderResponse = (requestId: unknown) => {
-  pendingProviderResponses.get(requestId)?.();
-  activeProviderRequestIds.delete(requestId);
-};
 
 const registerAvailableModels = (activeSocket: Socket, roomId: string) => {
   for (const provider of Object.keys(providerModels) as Provider[]) {
@@ -259,43 +259,37 @@ async function connectWS() {
       const request = message && typeof message === "object" ? message : {};
       const requestId = request.requestId;
 
+      if (requestId === undefined || requestId === null || requestId === "") {
+        await emitClientResponse(requestId, {
+          error: { message: "The backend request is missing a requestId." },
+        });
+        return;
+      }
+
+      const claim = providerRequestTracker.claim(requestId);
+      if (claim.kind === "in-flight") return;
+      if (claim.kind === "completed") {
+        await emitClientResponse(requestId, claim.response);
+        return;
+      }
+
       try {
         const provider = getProviderForRequest(request, await getProvider());
         if (!provider) {
-          await emitClientResponse(requestId, {
+          await settleProviderResponse(requestId, {
             error: { message: `No provider is registered for model "${String(request.model)}".` },
           });
           return;
         }
 
         const useTemporaryChat = await getUseTemporaryChat();
-        if (requestId !== undefined && requestId !== null && requestId !== "") {
-          if (activeProviderRequestIds.has(requestId)) {
-            await emitClientResponse(requestId, {
-              error: { message: "A request with this requestId is already in progress." },
-            });
-            return;
-          }
-          activeProviderRequestIds.add(requestId);
-        }
         const providerUrl = buildProviderUrl(provider, useTemporaryChat);
         const requestKey = typeof request.model === "string" ? request.model : `provider:${provider}`;
 
         void providerRequestQueues.enqueue(requestKey, async () => {
-          if (requestId === undefined || requestId === null || requestId === "") {
-            await emitClientResponse(requestId, {
-              error: { message: "The backend request is missing a requestId." },
-            });
-            return;
-          }
           const responsePromise = waitForProviderResponse(requestId);
-          let settled = false;
-          const sendErrorResponse = async (errorMessage: string) => {
-            if (settled || !pendingProviderResponses.has(requestId)) return;
-            settled = true;
-            await emitClientResponse(requestId, { error: { message: errorMessage } });
-            completeProviderResponse(requestId);
-          };
+          const sendErrorResponse = (errorMessage: string) =>
+            settleProviderResponse(requestId, { error: { message: errorMessage } });
 
           const sendMessageToTabWithRetry = async (id: number, retries = 3, delay = 2000) => {
             try {
@@ -350,13 +344,11 @@ async function connectWS() {
           await responsePromise;
         }).catch(async (error) => {
           const errorMessage = error instanceof Error ? error.message : String(error);
-          await emitClientResponse(requestId, { error: { message: errorMessage } });
-          completeProviderResponse(requestId);
+          await settleProviderResponse(requestId, { error: { message: errorMessage } });
         });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        await emitClientResponse(requestId, { error: { message: errorMessage } });
-        completeProviderResponse(requestId);
+        await settleProviderResponse(requestId, { error: { message: errorMessage } });
       }
     });
   } catch (e: any) {
@@ -401,8 +393,7 @@ chrome.runtime.onMessage.addListener(
         JSON.stringify(msg.content)?.substring(0, 300)
       );
       const payload = buildClientResponsePayload(roomId, msg.requestId, msg.content);
-      socket?.emit("clientResponse", payload);
-      completeProviderResponse(msg.requestId);
+      await settleProviderResponse(msg.requestId, msg.content);
       console.log(
         "[BG] clientResponse emitted:",
         JSON.stringify(payload)?.substring(0, 300)
