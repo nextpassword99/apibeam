@@ -285,7 +285,7 @@ async function connectWS() {
           const responsePromise = waitForProviderResponse(requestId);
           let settled = false;
           const sendErrorResponse = async (errorMessage: string) => {
-            if (settled) return;
+            if (settled || !pendingProviderResponses.has(requestId)) return;
             settled = true;
             await emitClientResponse(requestId, { error: { message: errorMessage } });
             completeProviderResponse(requestId);
