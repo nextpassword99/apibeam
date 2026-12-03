@@ -26,7 +26,7 @@ Options:
   --base-url <url>    Room API URL copied from the extension settings
   --provider <name>   Provider route/default model: ${[...providers].join(', ')}
   --prompt <text>     Prompt to send; a unique verification marker is appended
-  --image <path>      Attach one JPEG, PNG, WebP, or GIF image (Google only)
+  --image <path>      Attach a JPEG, PNG, WebP, or GIF image (repeat up to 10 times; Google only)
   --model <id>        Registered model ID (default: ID for --provider, or gpt-4o)
   --timeout <seconds> Response timeout (default: 180)
   --help              Show this help
@@ -48,7 +48,12 @@ const parseArgs = (args) => {
     if (!valueOptions.has(option)) throw new Error(`Unknown option: ${option}\n\n${usage}`);
     const value = args[index + 1];
     if (!value || value.startsWith('--')) throw new Error(`Expected a value after ${option}.`);
-    options[option.slice(2)] = value;
+    const key = option.slice(2);
+    if (key === 'image') {
+      options.image = [...(options.image ?? []), value];
+    } else {
+      options[key] = value;
+    }
     index += 1;
   }
 
@@ -139,33 +144,33 @@ const run = async () => {
     throw new Error('--timeout must be a whole number between 1 and 900 seconds.');
   }
 
-  const imagePath = options.image;
-  let image;
-  if (imagePath) {
+  const imagePaths = Array.isArray(options.image) ? options.image : options.image ? [options.image] : [];
+  if (imagePaths.length > 10) throw new Error('Google AI Mode accepts up to 10 images per request.');
+  const images = [];
+  if (imagePaths.length) {
     if (provider !== 'google') {
       throw new Error('ApiBeam currently supports image attachments only with --provider google.');
     }
-    const mimeType = imageMimeTypes.get(path.extname(imagePath).toLowerCase());
-    if (!mimeType) throw new Error('Image must have a .jpg, .jpeg, .png, .webp, or .gif extension.');
-    image = {
-      mimeType,
-      bytes: await readFile(imagePath),
-    };
+    for (const imagePath of imagePaths) {
+      const mimeType = imageMimeTypes.get(path.extname(imagePath).toLowerCase());
+      if (!mimeType) throw new Error('Images must have a .jpg, .jpeg, .png, .webp, or .gif extension.');
+      images.push({ path: imagePath, mimeType, bytes: await readFile(imagePath) });
+    }
   }
 
   const endpoint = getEndpoint(options['base-url']);
   const marker = `APIBEAM_TEST_${Date.now().toString(36).toUpperCase()}`;
-  const prompt = options.prompt ?? (image
-    ? 'Describe the uploaded image in one short sentence.'
+  const prompt = options.prompt ?? (images.length
+    ? 'Describe the uploaded images in one short sentence.'
     : 'Reply with a short greeting.');
   const text = `${prompt}\n\nThis is an ApiBeam integration test. Include this exact marker in your answer: ${marker}.`;
-  const content = image
+  const content = images.length
     ? [
         { type: 'text', text },
-        {
+        ...images.map((image) => ({
           type: 'image_url',
           image_url: { url: `data:${image.mimeType};base64,${image.bytes.toString('base64')}` },
-        },
+        })),
       ]
     : text;
   const request = {
@@ -176,7 +181,7 @@ const run = async () => {
 
   console.log(`Sending ApiBeam integration request to ${endpoint.origin}${endpoint.pathname}`);
   console.log(`Provider route: ${provider} (model ID: ${request.model})`);
-  console.log(`Image attachment: ${image ? `${path.basename(imagePath)} (${image.mimeType})` : 'none'}`);
+  console.log(`Image attachments: ${images.length ? images.map(({ path: imagePath, mimeType }) => `${path.basename(imagePath)} (${mimeType})`).join(', ') : 'none'}`);
   console.log(`Verification marker: ${marker}`);
 
   const startedAt = Date.now();

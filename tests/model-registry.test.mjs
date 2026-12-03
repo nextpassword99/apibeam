@@ -30,11 +30,12 @@ test('registers one non-empty, unique model ID for each supported provider', () 
   }
 });
 
-test('routes by explicit provider or falls back to the provider registered for the model ID', () => {
-  assert.equal(getProviderForRequest({ provider: 'google', model: 'gpt-4o' }, 'chatgpt'), 'google');
+test('routes by model ID and rejects an unknown model instead of using the default provider', () => {
+  assert.equal(getProviderForRequest({ provider: 'google', model: 'gpt-4o' }, 'chatgpt'), 'chatgpt');
   assert.equal(getProviderForRequest({ model: 'google-ai-mode' }, 'chatgpt'), 'google');
   assert.equal(getProviderForRequest({ model: 'deepseek-chat' }, 'chatgpt'), 'deepseek');
-  assert.equal(getProviderForRequest({ model: 'unregistered-model' }, 'zai'), 'zai');
+  assert.equal(getProviderForRequest({ model: 'unregistered-model' }, 'zai'), null);
+  assert.equal(getProviderForRequest({ provider: 'google' }, 'chatgpt'), 'google');
 });
 
 test('preserves the requestId unchanged in the client response payload', () => {
