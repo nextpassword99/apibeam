@@ -4,7 +4,7 @@
 (function () {
   let activeRequestId: unknown;
   window.addEventListener('message', (event) => {
-    if (event.source === window && event.data?.__apibeam_request_start) {
+    if (event.source === window && event.data?.__apibeam_request_start !== undefined) {
       activeRequestId = event.data.__apibeam_request_start;
     }
   });
