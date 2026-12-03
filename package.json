@@ -11,6 +11,7 @@
     "build": "vite build --config vite.config.chrome.ts",
     "build:chrome": "vite build --config vite.config.chrome.ts",
     "build:firefox": "vite build --config vite.config.firefox.ts",
+    "test:models": "node --test tests/model-registry.test.mjs",
     "test:integration": "node tests/provider-integration.mjs",
     "dev": "nodemon --config nodemon.chrome.json",
     "dev:chrome": "nodemon --config nodemon.chrome.json",
