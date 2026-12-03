@@ -8,6 +8,7 @@ import {
   providerModels,
 } from "./modelRegistry";
 import type { ApiModel, Provider } from "./modelRegistry";
+import { KeyedRequestQueue } from "./providerRequestQueue";
 export type { Provider } from "./modelRegistry";
 
 // Default API base URL; can be overridden via chrome.storage "apiBaseUrl"
@@ -121,6 +122,9 @@ const getConnectUrl = async () => {
 getRoomId();
 
 const providerTabIds: Partial<Record<Provider, number>> = {};
+const providerRequestQueues = new KeyedRequestQueue<Provider>();
+const pendingProviderResponses = new Map<unknown, () => void>();
+const providerResponseTimeout = 300000;
 let socket: Socket | undefined;
 
 const fetchRoomModels = async (): Promise<ApiModel[]> => {
@@ -152,6 +156,27 @@ const emitClientResponse = async (requestId: unknown, message: unknown) => {
   const roomId = await getRoomId();
   const payload = buildClientResponsePayload(roomId, requestId, message);
   socket?.emit("clientResponse", payload);
+};
+
+const waitForProviderResponse = (requestId: unknown): Promise<void> =>
+  new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      pendingProviderResponses.delete(requestId);
+      void emitClientResponse(requestId, {
+        error: { message: "Timed out waiting for the provider response." },
+      });
+      resolve();
+    }, providerResponseTimeout);
+
+    pendingProviderResponses.set(requestId, () => {
+      clearTimeout(timeout);
+      pendingProviderResponses.delete(requestId);
+      resolve();
+    });
+  });
+
+const completeProviderResponse = (requestId: unknown) => {
+  pendingProviderResponses.get(requestId)?.();
 };
 
 const registerAvailableModels = (activeSocket: Socket, roomId: string) => {
@@ -230,66 +255,101 @@ async function connectWS() {
     socket.on("serverMessage", async (message) => {
       const request = message && typeof message === "object" ? message : {};
       const requestId = request.requestId;
-      const sendErrorResponse = (errorMessage: string) =>
-        emitClientResponse(requestId, { error: { message: errorMessage } });
 
       try {
         const provider = getProviderForRequest(request, await getProvider());
+        if (!provider) {
+          await emitClientResponse(requestId, {
+            error: { message: `No provider is registered for model "${String(request.model)}".` },
+          });
+          return;
+        }
+
         const useTemporaryChat = await getUseTemporaryChat();
         const providerUrl = buildProviderUrl(provider, useTemporaryChat);
 
-        const openProviderTab = () => {
-          chrome.tabs.create({ url: providerUrl, active: true }, (newTab) => {
-            if (!newTab.id) {
-              void sendErrorResponse(`Could not open the ${provider} provider tab.`);
-              return;
-            }
-            providerTabIds[provider] = newTab.id;
-            setTimeout(() => sendMessageToTabWithRetry(newTab.id!, 3), 5000);
-          });
-        };
+        void providerRequestQueues.enqueue(provider, async () => {
+          if (requestId === undefined || requestId === null || requestId === "") {
+            await emitClientResponse(requestId, {
+              error: { message: "The backend request is missing a requestId." },
+            });
+            return;
+          }
+          if (pendingProviderResponses.has(requestId)) {
+            await emitClientResponse(requestId, {
+              error: { message: "A request with this requestId is already in progress." },
+            });
+            return;
+          }
 
-        const sendMessageToTabWithRetry = async (id: number, retries = 3, delay = 2000) => {
-          try {
-            const tab = await chrome.tabs.get(id);
-            if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
+          const responsePromise = waitForProviderResponse(requestId);
+          let settled = false;
+          const sendErrorResponse = async (errorMessage: string) => {
+            if (settled) return;
+            settled = true;
+            await emitClientResponse(requestId, { error: { message: errorMessage } });
+            completeProviderResponse(requestId);
+          };
+
+          const sendMessageToTabWithRetry = async (id: number, retries = 3, delay = 2000) => {
+            try {
+              const tab = await chrome.tabs.get(id);
+              if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
+                providerTabIds[provider] = undefined;
+                openProviderTab();
+                return;
+              }
+
+              chrome.tabs.sendMessage(id, {
+                type: "ask_question",
+                content: request,
+                provider,
+                requestId,
+                useTemporaryChat,
+              }, () => {
+                const errorMessage = chrome.runtime.lastError?.message;
+                if (!errorMessage) return;
+                if (retries > 0 && errorMessage.includes("Receiving end does not exist")) {
+                  setTimeout(() => {
+                    void sendMessageToTabWithRetry(id, retries - 1, delay);
+                  }, delay);
+                } else {
+                  void sendErrorResponse(errorMessage);
+                }
+              });
+            } catch {
               providerTabIds[provider] = undefined;
               openProviderTab();
-              return;
             }
+          };
 
-            chrome.tabs.sendMessage(id, {
-              type: "ask_question",
-              content: request,
-              provider,
-              requestId,
-              useTemporaryChat,
-            }, () => {
-              const errorMessage = chrome.runtime.lastError?.message;
-              if (!errorMessage) return;
-              if (retries > 0 && errorMessage.includes("Receiving end does not exist")) {
-                setTimeout(() => {
-                  void sendMessageToTabWithRetry(id, retries - 1, delay);
-                }, delay);
-              } else {
-                void sendErrorResponse(errorMessage);
+          const openProviderTab = () => {
+            chrome.tabs.create({ url: providerUrl, active: true }, (newTab) => {
+              if (!newTab.id) {
+                void sendErrorResponse(`Could not open the ${provider} provider tab.`);
+                return;
               }
+              providerTabIds[provider] = newTab.id;
+              setTimeout(() => void sendMessageToTabWithRetry(newTab.id!, 3), 5000);
             });
-          } catch {
-            providerTabIds[provider] = undefined;
+          };
+
+          const existingTabId = providerTabIds[provider];
+          if (existingTabId) {
+            await sendMessageToTabWithRetry(existingTabId);
+          } else {
             openProviderTab();
           }
-        };
 
-        const existingTabId = providerTabIds[provider];
-        if (existingTabId) {
-          await sendMessageToTabWithRetry(existingTabId);
-        } else {
-          openProviderTab();
-        }
+          await responsePromise;
+        }).catch(async (error) => {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          await emitClientResponse(requestId, { error: { message: errorMessage } });
+          completeProviderResponse(requestId);
+        });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        void sendErrorResponse(errorMessage);
+        void emitClientResponse(requestId, { error: { message: errorMessage } });
       }
     });
   } catch (e: any) {
@@ -335,6 +395,7 @@ chrome.runtime.onMessage.addListener(
       );
       const payload = buildClientResponsePayload(roomId, msg.requestId, msg.content);
       socket?.emit("clientResponse", payload);
+      completeProviderResponse(msg.requestId);
       console.log(
         "[BG] clientResponse emitted:",
         JSON.stringify(payload)?.substring(0, 300)

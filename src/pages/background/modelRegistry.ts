@@ -25,12 +25,12 @@ export const isProvider = (value: unknown): value is Provider =>
 export const getProviderForRequest = (
   request: { provider?: unknown; model?: unknown },
   fallback: Provider
-): Provider => {
-  if (isProvider(request.provider)) return request.provider;
+): Provider | null => {
   if (typeof request.model === 'string') {
     const provider = providerByModelId.get(request.model);
-    if (provider) return provider;
+    return provider ?? null;
   }
+  if (isProvider(request.provider)) return request.provider;
   return fallback;
 };
 
