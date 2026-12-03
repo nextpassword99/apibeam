@@ -131,6 +131,10 @@ const fetchRoomModels = async (): Promise<ApiModel[]> => {
 };
 
 const broadcastModels = (models: ApiModel[]) => {
+  chrome.runtime.sendMessage(
+    { type: "set_models", content: models },
+    () => chrome.runtime.lastError
+  );
   chrome.tabs.query({}, (tabs) => {
     tabs.forEach((tab) => {
       if (tab.id) {
