@@ -35,6 +35,7 @@ test('routes by model ID and rejects an unknown model instead of using the defau
   assert.equal(getProviderForRequest({ model: 'google-ai-mode' }, 'chatgpt'), 'google');
   assert.equal(getProviderForRequest({ model: 'deepseek-chat' }, 'chatgpt'), 'deepseek');
   assert.equal(getProviderForRequest({ model: 'unregistered-model' }, 'zai'), null);
+  assert.equal(getProviderForRequest({ provider: 'google', model: 42 }, 'chatgpt'), null);
   assert.equal(getProviderForRequest({ provider: 'google' }, 'chatgpt'), 'google');
 });
 
