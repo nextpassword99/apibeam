@@ -11,12 +11,14 @@
   const originalFetch = window.fetch;
 
   window.fetch = async function (...args) {
+    const requestId = activeRequestId;
     const response = await originalFetch(...args);
 
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream')) {
       return response;
     }
+    if (activeRequestId === requestId) activeRequestId = undefined;
 
     const clone = response.clone();
     const reader = clone.body?.getReader();
@@ -75,10 +77,9 @@
       }
 
       window.postMessage(
-        { data: extractAndParseJson(fullAssistantMessage), requestId: activeRequestId },
+        { data: extractAndParseJson(fullAssistantMessage), requestId },
         '*'
       );
-      activeRequestId = undefined;
     }
 
     readStream().catch((err) => console.error('[ApiBeam Claude] SSE read error:', err));

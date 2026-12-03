@@ -8,12 +8,14 @@
   const originalFetch = window.fetch;
 
   window.fetch = async function (...args) {
+    const requestId = activeRequestId;
     const response = await originalFetch(...args);
 
     const contentType = response.headers.get("content-type") || "";
     if (!contentType.includes("text/event-stream")) {
       return response;
     }
+    if (activeRequestId === requestId) activeRequestId = undefined;
 
     // Clone the response so page continues to work
     const clone = response.clone();
@@ -117,10 +119,9 @@
         }
       }
       window.postMessage(
-        { data: extractAndParseJson(fullAssistantMessage), requestId: activeRequestId },
+        { data: extractAndParseJson(fullAssistantMessage), requestId },
         "*"
       );
-      activeRequestId = undefined;
     }
     readStream().catch((err) => console.error("SSE read error:", err));
     return response;

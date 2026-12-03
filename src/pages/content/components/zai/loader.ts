@@ -13,12 +13,14 @@
   const originalFetch = window.fetch;
 
   window.fetch = async function (...args) {
+    const requestId = activeRequestId;
     const response = await originalFetch(...args);
 
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream')) {
       return response;
     }
+    if (activeRequestId === requestId) activeRequestId = undefined;
 
     const clone = response.clone();
     const reader = clone.body?.getReader();
@@ -86,10 +88,9 @@
 
       const parsed = extractAndParseJson(fullAssistantMessage);
       window.postMessage(
-        { data: parsed ?? fullAssistantMessage, requestId: activeRequestId },
+        { data: parsed ?? fullAssistantMessage, requestId },
         '*'
       );
-      activeRequestId = undefined;
     }
 
     readStream().catch((err) => console.error('[ApiBeam z.ai] SSE read error:', err));

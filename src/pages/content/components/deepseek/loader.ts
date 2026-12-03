@@ -18,7 +18,7 @@
 
   // ---- accumulator ----
 
-  function createAccumulator() {
+  function createAccumulator(requestId: unknown) {
     let buffer = '';
     let posted = false;
     let fragments: { type: string; content: string; thinking: string }[] = [];
@@ -73,8 +73,8 @@
       } else {
         console.log('[ApiBeam DeepSeek] Extracted JSON:', JSON.stringify(parsed).substring(0, 300));
       }
-      window.postMessage({ __apibeam_result: toSend, data: toSend, requestId: activeRequestId }, '*');
-      activeRequestId = undefined;
+      window.postMessage({ __apibeam_result: toSend, data: toSend, requestId }, '*');
+      if (activeRequestId === requestId) activeRequestId = undefined;
     }
 
     function armQuietTimeout() {
@@ -235,7 +235,7 @@
     const clone = response.clone();
     const reader = clone.body?.getReader();
     const decoder = new TextDecoder('utf-8');
-    const acc = createAccumulator();
+    const acc = createAccumulator(activeRequestId);
 
     (async () => {
       try {
@@ -269,7 +269,7 @@
     if (url.includes('/api/v0/chat/completion')) {
       console.log('[ApiBeam DeepSeek] completion XHR called:', url);
       const xhr = this;
-      const acc = createAccumulator();
+      const acc = createAccumulator(activeRequestId);
       let lastLen = 0;
       xhr.addEventListener('readystatechange', () => {
         if (xhr.readyState >= 3 && xhr.status === 200) {
