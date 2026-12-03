@@ -156,12 +156,15 @@ export const Google = () => {
       if (!composer) throw new Error('Could not find the Google AI Mode question box. Open google.com/ai and try again.');
 
       await attachImages(images);
+      const activeComposer = await waitForComposer();
+      if (!activeComposer) throw new Error('Could not find the Google AI Mode question box after attaching images.');
+
       const payload = JSON.stringify(sanitizeImagePayload(content.body));
       const text = `${prompt ? `${prompt}\n` : ''}Route: ${content.route}\nPayload: ${payload}`;
       const existingTurns = new Set(document.querySelectorAll('[data-scope-id="turn"]'));
-      setComposerValue(composer, text);
+      setComposerValue(activeComposer, text);
 
-      const clicked = await clickGoogleSendButton(composer);
+      const clicked = await clickGoogleSendButton(activeComposer);
       if (!clicked) {
         throw new Error('Google AI Mode send button did not become enabled within 30 seconds.');
       }
@@ -174,6 +177,13 @@ export const Google = () => {
       });
     } catch (error) {
       console.error('[ApiBeam Google AI Mode] Request failed:', error);
+      if (requestId !== undefined) {
+        chrome.runtime.sendMessage({
+          type: 'question_answer',
+          content: { error: { message: error instanceof Error ? error.message : String(error) } },
+          requestId,
+        });
+      }
     }
   }, []);
 
