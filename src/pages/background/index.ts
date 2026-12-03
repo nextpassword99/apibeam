@@ -121,9 +121,10 @@ const getConnectUrl = async () => {
 
 getRoomId();
 
-const providerTabIds: Partial<Record<Provider, number>> = {};
-const providerRequestQueues = new KeyedRequestQueue<Provider>();
+const providerTabIds = new Map<string, number>();
+const providerRequestQueues = new KeyedRequestQueue<string>();
 const pendingProviderResponses = new Map<unknown, () => void>();
+const activeProviderRequestIds = new Set<unknown>();
 const providerResponseTimeout = 300000;
 let socket: Socket | undefined;
 
@@ -162,6 +163,7 @@ const waitForProviderResponse = (requestId: unknown): Promise<void> =>
   new Promise((resolve) => {
     const timeout = setTimeout(() => {
       pendingProviderResponses.delete(requestId);
+      activeProviderRequestIds.delete(requestId);
       void emitClientResponse(requestId, {
         error: { message: "Timed out waiting for the provider response." },
       });
@@ -177,6 +179,7 @@ const waitForProviderResponse = (requestId: unknown): Promise<void> =>
 
 const completeProviderResponse = (requestId: unknown) => {
   pendingProviderResponses.get(requestId)?.();
+  activeProviderRequestIds.delete(requestId);
 };
 
 const registerAvailableModels = (activeSocket: Socket, roomId: string) => {
@@ -266,22 +269,25 @@ async function connectWS() {
         }
 
         const useTemporaryChat = await getUseTemporaryChat();
+        if (requestId !== undefined && requestId !== null && requestId !== "") {
+          if (activeProviderRequestIds.has(requestId)) {
+            await emitClientResponse(requestId, {
+              error: { message: "A request with this requestId is already in progress." },
+            });
+            return;
+          }
+          activeProviderRequestIds.add(requestId);
+        }
         const providerUrl = buildProviderUrl(provider, useTemporaryChat);
+        const requestKey = typeof request.model === "string" ? request.model : `provider:${provider}`;
 
-        void providerRequestQueues.enqueue(provider, async () => {
+        void providerRequestQueues.enqueue(requestKey, async () => {
           if (requestId === undefined || requestId === null || requestId === "") {
             await emitClientResponse(requestId, {
               error: { message: "The backend request is missing a requestId." },
             });
             return;
           }
-          if (pendingProviderResponses.has(requestId)) {
-            await emitClientResponse(requestId, {
-              error: { message: "A request with this requestId is already in progress." },
-            });
-            return;
-          }
-
           const responsePromise = waitForProviderResponse(requestId);
           let settled = false;
           const sendErrorResponse = async (errorMessage: string) => {
@@ -295,7 +301,7 @@ async function connectWS() {
             try {
               const tab = await chrome.tabs.get(id);
               if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
-                providerTabIds[provider] = undefined;
+                providerTabIds.delete(requestKey);
                 openProviderTab();
                 return;
               }
@@ -318,23 +324,23 @@ async function connectWS() {
                 }
               });
             } catch {
-              providerTabIds[provider] = undefined;
+              providerTabIds.delete(requestKey);
               openProviderTab();
             }
           };
 
           const openProviderTab = () => {
             chrome.tabs.create({ url: providerUrl, active: true }, (newTab) => {
-              if (!newTab.id) {
+              if (!newTab?.id) {
                 void sendErrorResponse(`Could not open the ${provider} provider tab.`);
                 return;
               }
-              providerTabIds[provider] = newTab.id;
+              providerTabIds.set(requestKey, newTab.id);
               setTimeout(() => void sendMessageToTabWithRetry(newTab.id!, 3), 5000);
             });
           };
 
-          const existingTabId = providerTabIds[provider];
+          const existingTabId = providerTabIds.get(requestKey);
           if (existingTabId) {
             await sendMessageToTabWithRetry(existingTabId);
           } else {
@@ -349,7 +355,8 @@ async function connectWS() {
         });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        void emitClientResponse(requestId, { error: { message: errorMessage } });
+        await emitClientResponse(requestId, { error: { message: errorMessage } });
+        completeProviderResponse(requestId);
       }
     });
   } catch (e: any) {
