@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Server, Code, Settings, Info, ArrowRightLeft, Chrome } from "lucide-react";
 import { ApiUrlSection } from "./apiUrl";
+import { AvailableModels } from "./AvailableModels";
 import { ConnectButton } from "./connect";
 import { CustomSettingsModal } from "./CustomSettingsModal";
 import { DEFAULT_API_BASE_URL } from "@src/pages/background";
@@ -127,6 +128,7 @@ export const SettingPage = () => {
         <div className="mb-6">
           <ConnectButton />
         </div>
+        <AvailableModels />
         {/* How It Works Section */}
         <div className="bg-white shadow-sm mb-6 p-6 border border-gray-200 rounded-lg">
           <div className="flex items-start gap-3 mb-4">
