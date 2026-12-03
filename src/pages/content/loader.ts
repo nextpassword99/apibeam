@@ -1,4 +1,10 @@
 (function () {
+  let activeRequestId: unknown;
+  window.addEventListener('message', (event) => {
+    if (event.source === window && event.data?.__apibeam_request_start) {
+      activeRequestId = event.data.__apibeam_request_start;
+    }
+  });
   const originalFetch = window.fetch;
 
   window.fetch = async function (...args) {
@@ -111,9 +117,10 @@
         }
       }
       window.postMessage(
-        { data: extractAndParseJson(fullAssistantMessage) },
+        { data: extractAndParseJson(fullAssistantMessage), requestId: activeRequestId },
         "*"
       );
+      activeRequestId = undefined;
     }
     readStream().catch((err) => console.error("SSE read error:", err));
     return response;
