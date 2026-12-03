@@ -38,6 +38,10 @@ export class ProviderRequestTracker<Key, Response> {
     return true;
   }
 
+  release(key: Key): void {
+    if (this.entries.get(key)?.kind === "completed") this.entries.delete(key);
+  }
+
   private removeExpiredEntries(): void {
     const now = this.now();
     for (const [key, entry] of this.entries) {

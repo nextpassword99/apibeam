@@ -161,9 +161,14 @@ const emitClientResponse = async (requestId: unknown, message: unknown) => {
 };
 
 const settleProviderResponse = async (requestId: unknown, message: unknown): Promise<boolean> => {
+  const isError = typeof message === "object" && message !== null && "error" in message;
   if (!providerRequestTracker.complete(requestId, message)) return false;
   pendingProviderResponses.get(requestId)?.();
-  await emitClientResponse(requestId, message);
+  try {
+    await emitClientResponse(requestId, message);
+  } finally {
+    if (isError) providerRequestTracker.release(requestId);
+  }
   return true;
 };
 
