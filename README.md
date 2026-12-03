@@ -151,6 +151,8 @@ Response travels back through the same chain
 2. Click **Settings**
 3. Your unique API URL will be displayed (e.g., `https://apibeam.bitsmall.in/app/abc123def456`)
 
+The extension registers its provider model IDs after joining the room. View them in Settings or request `GET /app/<roomId>/v1/models`; use a returned `id` unchanged as the `model` value. These IDs route requests to the matching browser provider and do not change the model selected inside that provider's website.
+
 ### Configuration
 
 Before making requests, configure your language and method:
