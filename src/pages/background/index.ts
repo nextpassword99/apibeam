@@ -9,7 +9,6 @@ import {
 } from "./modelRegistry";
 import type { ApiModel, Provider } from "./modelRegistry";
 import { KeyedRequestQueue } from "./providerRequestQueue";
-import { ProviderRequestTracker } from "./providerRequestTracker";
 export type { Provider } from "./modelRegistry";
 
 // Default API base URL; can be overridden via chrome.storage "apiBaseUrl"
@@ -122,10 +121,9 @@ const getConnectUrl = async () => {
 
 getRoomId();
 
-const providerTabIds = new Map<string, number>();
-const providerRequestQueues = new KeyedRequestQueue<string>();
+const providerTabIds: Partial<Record<Provider, number>> = {};
+const providerRequestQueues = new KeyedRequestQueue<Provider>();
 const pendingProviderResponses = new Map<unknown, () => void>();
-const providerRequestTracker = new ProviderRequestTracker<unknown, unknown>();
 const providerResponseTimeout = 300000;
 let socket: Socket | undefined;
 
@@ -160,24 +158,14 @@ const emitClientResponse = async (requestId: unknown, message: unknown) => {
   socket?.emit("clientResponse", payload);
 };
 
-const settleProviderResponse = async (requestId: unknown, message: unknown): Promise<boolean> => {
-  const isError = typeof message === "object" && message !== null && "error" in message;
-  if (!providerRequestTracker.complete(requestId, message)) return false;
-  pendingProviderResponses.get(requestId)?.();
-  try {
-    await emitClientResponse(requestId, message);
-  } finally {
-    if (isError) providerRequestTracker.release(requestId);
-  }
-  return true;
-};
-
 const waitForProviderResponse = (requestId: unknown): Promise<void> =>
   new Promise((resolve) => {
     const timeout = setTimeout(() => {
-      void settleProviderResponse(requestId, {
+      pendingProviderResponses.delete(requestId);
+      void emitClientResponse(requestId, {
         error: { message: "Timed out waiting for the provider response." },
       });
+      resolve();
     }, providerResponseTimeout);
 
     pendingProviderResponses.set(requestId, () => {
@@ -186,6 +174,10 @@ const waitForProviderResponse = (requestId: unknown): Promise<void> =>
       resolve();
     });
   });
+
+const completeProviderResponse = (requestId: unknown) => {
+  pendingProviderResponses.get(requestId)?.();
+};
 
 const registerAvailableModels = (activeSocket: Socket, roomId: string) => {
   for (const provider of Object.keys(providerModels) as Provider[]) {
@@ -264,24 +256,10 @@ async function connectWS() {
       const request = message && typeof message === "object" ? message : {};
       const requestId = request.requestId;
 
-      if (requestId === undefined || requestId === null || requestId === "") {
-        await emitClientResponse(requestId, {
-          error: { message: "The backend request is missing a requestId." },
-        });
-        return;
-      }
-
-      const claim = providerRequestTracker.claim(requestId);
-      if (claim.kind === "in-flight") return;
-      if (claim.kind === "completed") {
-        await emitClientResponse(requestId, claim.response);
-        return;
-      }
-
       try {
         const provider = getProviderForRequest(request, await getProvider());
         if (!provider) {
-          await settleProviderResponse(requestId, {
+          await emitClientResponse(requestId, {
             error: { message: `No provider is registered for model "${String(request.model)}".` },
           });
           return;
@@ -289,18 +267,35 @@ async function connectWS() {
 
         const useTemporaryChat = await getUseTemporaryChat();
         const providerUrl = buildProviderUrl(provider, useTemporaryChat);
-        const requestKey = typeof request.model === "string" ? request.model : `provider:${provider}`;
 
-        void providerRequestQueues.enqueue(requestKey, async () => {
+        void providerRequestQueues.enqueue(provider, async () => {
+          if (requestId === undefined || requestId === null || requestId === "") {
+            await emitClientResponse(requestId, {
+              error: { message: "The backend request is missing a requestId." },
+            });
+            return;
+          }
+          if (pendingProviderResponses.has(requestId)) {
+            await emitClientResponse(requestId, {
+              error: { message: "A request with this requestId is already in progress." },
+            });
+            return;
+          }
+
           const responsePromise = waitForProviderResponse(requestId);
-          const sendErrorResponse = (errorMessage: string) =>
-            settleProviderResponse(requestId, { error: { message: errorMessage } });
+          let settled = false;
+          const sendErrorResponse = async (errorMessage: string) => {
+            if (settled || !pendingProviderResponses.has(requestId)) return;
+            settled = true;
+            await emitClientResponse(requestId, { error: { message: errorMessage } });
+            completeProviderResponse(requestId);
+          };
 
           const sendMessageToTabWithRetry = async (id: number, retries = 3, delay = 2000) => {
             try {
               const tab = await chrome.tabs.get(id);
               if (tab.url && new URL(tab.url).origin !== new URL(providerUrl).origin) {
-                providerTabIds.delete(requestKey);
+                providerTabIds[provider] = undefined;
                 openProviderTab();
                 return;
               }
@@ -323,23 +318,23 @@ async function connectWS() {
                 }
               });
             } catch {
-              providerTabIds.delete(requestKey);
+              providerTabIds[provider] = undefined;
               openProviderTab();
             }
           };
 
           const openProviderTab = () => {
             chrome.tabs.create({ url: providerUrl, active: true }, (newTab) => {
-              if (!newTab?.id) {
+              if (!newTab.id) {
                 void sendErrorResponse(`Could not open the ${provider} provider tab.`);
                 return;
               }
-              providerTabIds.set(requestKey, newTab.id);
+              providerTabIds[provider] = newTab.id;
               setTimeout(() => void sendMessageToTabWithRetry(newTab.id!, 3), 5000);
             });
           };
 
-          const existingTabId = providerTabIds.get(requestKey);
+          const existingTabId = providerTabIds[provider];
           if (existingTabId) {
             await sendMessageToTabWithRetry(existingTabId);
           } else {
@@ -349,11 +344,12 @@ async function connectWS() {
           await responsePromise;
         }).catch(async (error) => {
           const errorMessage = error instanceof Error ? error.message : String(error);
-          await settleProviderResponse(requestId, { error: { message: errorMessage } });
+          await emitClientResponse(requestId, { error: { message: errorMessage } });
+          completeProviderResponse(requestId);
         });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        await settleProviderResponse(requestId, { error: { message: errorMessage } });
+        void emitClientResponse(requestId, { error: { message: errorMessage } });
       }
     });
   } catch (e: any) {
@@ -398,7 +394,8 @@ chrome.runtime.onMessage.addListener(
         JSON.stringify(msg.content)?.substring(0, 300)
       );
       const payload = buildClientResponsePayload(roomId, msg.requestId, msg.content);
-      await settleProviderResponse(msg.requestId, msg.content);
+      socket?.emit("clientResponse", payload);
+      completeProviderResponse(msg.requestId);
       console.log(
         "[BG] clientResponse emitted:",
         JSON.stringify(payload)?.substring(0, 300)

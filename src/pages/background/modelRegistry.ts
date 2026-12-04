@@ -26,8 +26,7 @@ export const getProviderForRequest = (
   request: { provider?: unknown; model?: unknown },
   fallback: Provider
 ): Provider | null => {
-  if (request.model !== undefined && request.model !== null) {
-    if (typeof request.model !== 'string') return null;
+  if (typeof request.model === 'string') {
     const provider = providerByModelId.get(request.model);
     return provider ?? null;
   }

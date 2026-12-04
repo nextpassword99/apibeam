@@ -109,9 +109,7 @@ const parseAnswer = (text: string): unknown => {
   };
 };
 
-const googleAnswerTimeout = 270000;
-
-const waitForAnswer = (existingTurns: Set<Element>, timeout = googleAnswerTimeout): Promise<string> =>
+const waitForAnswer = (existingTurns: Set<Element>, timeout = 120000): Promise<string> =>
   new Promise((resolve, reject) => {
     let quietTimer: number | undefined;
     const timeoutTimer = window.setTimeout(() => {
@@ -171,7 +169,7 @@ export const Google = () => {
         throw new Error('Google AI Mode send button did not become enabled within 30 seconds.');
       }
 
-      const answer = waitForAnswer(existingTurns, googleAnswerTimeout);
+      const answer = waitForAnswer(existingTurns);
       chrome.runtime.sendMessage({
         type: 'question_answer',
         content: parseAnswer(await answer),

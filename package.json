@@ -14,7 +14,6 @@
     "test:google-flow": "node --test tests/google-flow.test.mjs",
     "test:google-images": "node --test tests/google-image-payload.test.mjs",
     "test:models": "node --test tests/model-registry.test.mjs",
-    "test:provider-lifecycle": "node --test tests/provider-request-lifecycle.test.mjs tests/provider-request-tracker.test.mjs",
     "test:provider-queue": "node --test tests/provider-request-queue.test.mjs",
     "test:integration": "node tests/provider-integration.mjs",
     "dev": "nodemon --config nodemon.chrome.json",
