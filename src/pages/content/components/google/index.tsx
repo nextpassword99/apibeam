@@ -3,7 +3,27 @@ import { useMessageHandler } from '../../shared/useMessageHandler';
 import { extractImageAttachments, sanitizeImagePayload } from './imagePayload';
 import { clickGoogleSendButton } from './send';
 
-type AskQuestion = { route: string; body: object };
+type AskQuestion = { route: string; body: unknown; apibeamRetry?: string };
+
+const imageUploadTimeout = 180000;
+const imageUploadStableDuration = 1000;
+const imageUploadPollInterval = 100;
+const uploadIndicatorSelector = [
+  'progress',
+  '[role="progressbar"]',
+  '[aria-busy="true"]',
+  '[data-state="uploading"]',
+].join(',');
+const attachmentRemoveSelector = [
+  'button[aria-label*="remove" i]',
+  'button[aria-label*="delete" i]',
+  'button[aria-label*="eliminar" i]',
+  'button[aria-label*="quitar" i]',
+  '[role="button"][aria-label*="remove" i]',
+  '[role="button"][aria-label*="delete" i]',
+  '[role="button"][aria-label*="eliminar" i]',
+  '[role="button"][aria-label*="quitar" i]',
+].join(',');
 
 const waitForElement = (selector: string, timeout = 10000): Promise<Element | null> =>
   new Promise((resolve) => {
@@ -40,6 +60,102 @@ const getFileInput = (): HTMLInputElement | null => {
   return inputs.find((input) => !input.accept || /image/i.test(input.accept)) ?? inputs[0] ?? null;
 };
 
+const getComposerRoot = (composer: HTMLTextAreaElement): Element =>
+  composer.closest('.esoFne') ?? composer.closest('form') ?? composer.parentElement ?? composer;
+
+const getImagePreviews = (root: Element): HTMLImageElement[] =>
+  Array.from(root.querySelectorAll<HTMLImageElement>('img')).filter((image) =>
+    image.src.startsWith('blob:') || /^data:image\//i.test(image.src),
+  );
+
+const hasActiveImageUpload = (root: Element): boolean => {
+  if (root.matches(uploadIndicatorSelector) || root.querySelector(uploadIndicatorSelector)) return true;
+
+  return Array.from(root.querySelectorAll<HTMLElement>('[aria-label], [title]')).some((element) =>
+    /uploading|subiendo|cargando|loading/i.test(
+      `${element.getAttribute('aria-label') ?? ''} ${element.getAttribute('title') ?? ''}`,
+    ),
+  );
+};
+
+const clearComposer = async (composer: HTMLTextAreaElement): Promise<void> => {
+  setComposerValue(composer, '');
+  const root = getComposerRoot(composer);
+  const input = getFileInput();
+  if (input?.files?.length) {
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (getImagePreviews(root).length === 0) break;
+    const removeButton = Array.from(root.querySelectorAll<HTMLElement>(attachmentRemoveSelector))
+      .find((element) => !element.hasAttribute('disabled') && element.getAttribute('aria-disabled') !== 'true');
+    if (!removeButton) break;
+    removeButton.click();
+    await new Promise((resolve) => window.setTimeout(resolve, imageUploadPollInterval));
+  }
+
+  if (composer.value || getImagePreviews(root).length > 0 || (input?.files?.length ?? 0) > 0) {
+    throw new Error('Could not clear the Google AI Mode composer before starting a new request.');
+  }
+};
+
+const waitForImageUploads = (
+  composer: HTMLTextAreaElement,
+  expectedImageCount: number,
+  timeout = imageUploadTimeout,
+): Promise<void> => {
+  if (expectedImageCount === 0) return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    const root = getComposerRoot(composer);
+    let stableSince: number | undefined;
+    let observer: MutationObserver | undefined;
+    let intervalId: number | undefined;
+    const cleanup = () => {
+      observer?.disconnect();
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+      window.clearTimeout(timeoutId);
+    };
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error(`Google AI Mode did not finish loading all ${expectedImageCount} image(s) in time.`));
+    }, timeout);
+
+    const check = () => {
+      const loadedPreviews = getImagePreviews(root).filter(
+        (image) => image.complete && image.naturalWidth > 0,
+      );
+      const ready =
+        loadedPreviews.length === expectedImageCount &&
+        getImagePreviews(root).length === expectedImageCount &&
+        !hasActiveImageUpload(root);
+      if (!ready) {
+        stableSince = undefined;
+        return;
+      }
+
+      if (stableSince === undefined) stableSince = Date.now();
+      if (Date.now() - stableSince < imageUploadStableDuration) return;
+
+      cleanup();
+      resolve();
+    };
+
+    observer = new MutationObserver(check);
+    observer.observe(root, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    intervalId = window.setInterval(check, imageUploadPollInterval);
+    check();
+  });
+};
+
 const clickUploadMenu = async (): Promise<HTMLInputElement | null> => {
   let input = getFileInput();
   if (input) return input;
@@ -72,10 +188,11 @@ const attachImages = async (images: ReturnType<typeof extractImageAttachments>):
     transfer.items.add(new File([bytes], name, { type: mimeType }));
   });
   input.files = transfer.files;
+  if (input.files.length !== images.length) {
+    throw new Error('Google AI Mode did not accept all selected image files.');
+  }
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
-
-  await new Promise((resolve) => window.setTimeout(resolve, 800));
 };
 
 const readAnswerText = (turn: Element): string => {
@@ -151,18 +268,24 @@ const setComposerValue = (composer: HTMLTextAreaElement, value: string): void =>
 export const Google = () => {
   const sendToChat = useCallback(async (content: AskQuestion, prompt: string, _useTemporaryChat?: boolean, requestId?: unknown) => {
     try {
-      const images = extractImageAttachments(content.body);
+      const isRetry = content.apibeamRetry === 'google-ai-mode-follow-up';
+      const images = isRetry ? [] : extractImageAttachments(content.body);
       const composer = await waitForComposer();
       if (!composer) throw new Error('Could not find the Google AI Mode question box. Open google.com/ai and try again.');
 
+      await clearComposer(composer);
       await attachImages(images);
       const activeComposer = await waitForComposer();
       if (!activeComposer) throw new Error('Could not find the Google AI Mode question box after attaching images.');
+      await waitForImageUploads(activeComposer, images.length);
 
       const payload = JSON.stringify(sanitizeImagePayload(content.body));
-      const text = `${prompt ? `${prompt}\n` : ''}Route: ${content.route}\nPayload: ${payload}`;
+      const text = isRetry
+        ? typeof content.body === 'string' ? content.body : 'damelo completo. es una orden'
+        : `${prompt ? `${prompt}\n` : ''}Route: ${content.route}\nPayload: ${payload}`;
       const existingTurns = new Set(document.querySelectorAll('[data-scope-id="turn"]'));
       setComposerValue(activeComposer, text);
+      if (activeComposer.value !== text) throw new Error('Could not set the Google AI Mode prompt.');
 
       const clicked = await clickGoogleSendButton(activeComposer);
       if (!clicked) {
